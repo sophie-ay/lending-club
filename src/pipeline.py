@@ -49,27 +49,39 @@ def encode_onehot(df, col):
     """One 0/1 column per category."""
     return df.to_dummies(columns=[col], drop_first=True)
 
-#add ratios
+def add_ratios(df,col1,col2):
+    """Create ration funtions, where col1 is the numerator and col2 is denominator"""
+    df.with_columns(
+        pl.when(pl.col(col2) == 0)
+        .then(None)
+        .otherwise(pl.col(col1) / pl.col(col2))
+        .alias(f"{col1}_to_{col2}")
+    )
 
 
 def impute_nulls(df,cols,value=-99999):
+    """Fill nulls in the given columns with a fixed value."""
     return df.with_columns(
         pl.col(c.fill_null(value))
         for c in cols
     )
 
 
+def missing_ind(df, cols):
+    """Add a 0/1 missing flag per column, fill nulls with column mean."""
+    return df.with_columns(
+        *[pl.col(c).is_null().cast(pl.Int8).alias(f"{c}_missing") for c in cols],
+        *[pl.col(c).fill_null(pl.col(c).mean()) for c in cols],
+    )
 
-df_pl = df_pl.with_columns([
-    pl.col('emp_length_v1').fill_null(-99999)
+def add_target(df):
+    """Converting loan status into target variable (default_flag)"""
+    return df.with_columns(
+        pl.col('loan_status')
+        .map_elements(lambda x: 1 if x == 'Charged Off' else 0, return_dtype=pl.Int8)
+        .alias('default_flag')
+    )
 
-    ,pl.col('revol_util').fill_null(-99999)
-
-    ,pl.col('credit_utilisation').fill_null(-99999)
-
-])
-
-    
 
 def winsorise(df,col,lower_pct,higher_pct):
     """Removing outliers from numerical features."""
@@ -94,3 +106,5 @@ def standardise(df,col, sentinel=-99999):
     return df.with_columns(
         pl.Series(f'{col}_scaled', z)
     )
+
+def run_pipeline():
