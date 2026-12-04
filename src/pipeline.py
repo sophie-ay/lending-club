@@ -8,20 +8,17 @@ DATASET_HANDLE = "jeandedieunyandwi/lending-club-dataset"
 FILE_PATH = "lending_club_loan_two.csv"
 
 VAR_LIST = ['loan_amnt','term','int_rate','grade','home_ownership','annual_inc','loan_status','dti','emp_length','installment'
-        ,'revol_util','revol_bal']
+        ,'revol_util','revol_bal','issue_d']
 
 #encode Grades
 GRADE_MAP = {'A':1, 'B':2,'C':3,'D':4,'E':5,'F':6,'G':7}
-
-NUMERIC_VARS = ["annual_inc","dti","loan_to_inc","installments_to_inc","credit_utilisation"
-                ,"emp_length_num","revol_util"]
 
 NULL_NUMERIC_VARS = ["emp_length_num", "credit_utilisation", "revol_util", "loan_to_inc", "installments_to_inc"]
 
 WINSORISE_VARS = ["annual_inc","dti","loan_to_inc","installments_to_inc","credit_utilisation"]
 
 
-def load_data(handle=dataset_handle, file_path=file_path):
+def load_data(handle=DATASET_HANDLE, file_path=FILE_PATH):
     """Load the Lending Club CSV from Kaggle as a pandas DataFrame."""
     df = kagglehub.dataset_load(
         KaggleDatasetAdapter.PANDAS,
@@ -31,8 +28,8 @@ def load_data(handle=dataset_handle, file_path=file_path):
     return df
 
 def select_convert(df):
-    """Converts features into polars."""
-    df_pl = pl.from_pandas(df[var_list])
+    """Selects and converts features into polars."""
+    df_pl = pl.from_pandas(df[VAR_LIST])
     return df_pl
 
 def extract_number(df,cols,suffix='_num'):
@@ -78,14 +75,6 @@ def add_ratios(df):
         .otherwise(pl.col('revol_bal') / pl.col('revol_util'))
         .alias('credit_utilisation')
     )
-    
-
-def impute_nulls(df,cols,value=-99999):
-    """Fill nulls in the given columns with a fixed value."""
-    return df.with_columns(
-        pl.col(c).fill_null(value)
-        for c in cols
-    )
 
 def missing_ind(df, cols):
     """Add a 0/1 missing flag per column, fill nulls with column mean."""
@@ -122,7 +111,7 @@ def standardise(df,col):
     mean, std = arr.mean(), arr.std()
     if not std > 0: 
         raise ValueError(f"{col}: std is {std}, so the column is constant or contains NaN")
-    z = (arr - mean)
+    z = (arr - mean) / std
     return df.with_columns(
         pl.Series(f'{col}_scaled', z)
     )
@@ -132,18 +121,18 @@ def run_pipeline():
     df = load_data()
     df = select_convert(df)
     df = extract_number(df, ["emp_length","term"])
-    df = encode_ordinal(df, "grade", grade_map)
+    df = encode_ordinal(df, "grade", GRADE_MAP)
     df = group_rare(df,"home_ownership", ["NONE", "ANY"], "OTHER")
     df = encode_onehot(df, "home_ownership","MORTGAGE")
     df = add_ratios(df)
     df = add_target(df)
 
-    df = missing_ind(df,null_numeric_vars)
+    df = missing_ind(df,NULL_NUMERIC_VARS)
 
-    for col in winsorise_vars:
+    for col in WINSORISE_VARS:
         df = winsorise(df, col, 1, 99)
 
-    scaled_vars = [f"{c}_v2" for c in winsorise_vars] + ["emp_length_num","revol_util"]
+    scaled_vars = [f"{c}_v2" for c in WINSORISE_VARS] + ["emp_length_num","revol_util"]
 
     for col in scaled_vars:
         df = standardise(df,col)
