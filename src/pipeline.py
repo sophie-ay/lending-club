@@ -13,9 +13,9 @@ VAR_LIST = ['loan_amnt','term','int_rate','grade','home_ownership','annual_inc',
 #encode Grades
 GRADE_MAP = {'A':1, 'B':2,'C':3,'D':4,'E':5,'F':6,'G':7}
 
-NULL_NUMERIC_VARS = ["emp_length_num", "credit_utilisation", "revol_util", "loan_to_inc", "installments_to_inc"]
+NULL_NUMERIC_VARS = ["emp_length_num", "est_revol_limit", "revol_util", "loan_to_inc", "installments_to_inc"]
 
-WINSORISE_VARS = ["annual_inc","dti","loan_to_inc","installments_to_inc","credit_utilisation"]
+WINSORISE_VARS = ["annual_inc","dti","loan_to_inc","installments_to_inc","est_revol_limit"]
 
 
 def load_data(handle=DATASET_HANDLE, file_path=FILE_PATH):
@@ -72,8 +72,8 @@ def add_ratios(df):
 
         ,pl.when(pl.col('revol_util').is_null() | (pl.col('revol_util') == 0))
         .then(None)
-        .otherwise(pl.col('revol_bal') / pl.col('revol_util'))
-        .alias('credit_utilisation')
+        .otherwise(pl.col('revol_bal') / (pl.col('revol_util')/100))
+        .alias('est_revol_limit')
     )
 
 def missing_ind(df, cols):
@@ -101,6 +101,12 @@ def winsorise(df,col,lower_pct,higher_pct):
         pl.Series(f"{col}_v2", arr_clipped)
     )
     return df
+
+def var_cap(df,col,cap):
+    """Cap values above 'cap' (upper bound only). Output: <col>_v2."""
+    return df.with_columns(
+        pl.col(col).clip(upper_bound=cap).alias(f"{col}_v2")
+    )
 
 def standardise(df,col):
     """This function is used to standardise features.
@@ -132,7 +138,9 @@ def run_pipeline():
     for col in WINSORISE_VARS:
         df = winsorise(df, col, 1, 99)
 
-    scaled_vars = [f"{c}_v2" for c in WINSORISE_VARS] + ["emp_length_num","revol_util"]
+    df = var_cap(df, "revol_util", 150)
+
+    scaled_vars = [f"{c}_v2" for c in WINSORISE_VARS] + ["emp_length_num","revol_util_v2"]
 
     for col in scaled_vars:
         df = standardise(df,col)
